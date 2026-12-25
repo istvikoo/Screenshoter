@@ -404,6 +404,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         statusLabel.isHidden = text.isEmpty
     }
 
+    /// Повернулися, напр., із Системних параметрів — автозапуск там могли щойно дозволити.
+    func windowDidBecomeKey(_ notification: Notification) { refreshLaunchAtLogin() }
+
     /// Пішли з вікна посеред запису — скасовуємо його, інакше гарячі клавіші лишаться вимкненими.
     func windowDidResignKey(_ notification: Notification) {
         fields.values.forEach { $0.stopRecording() }

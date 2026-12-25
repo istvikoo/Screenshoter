@@ -152,7 +152,8 @@ again while it's running (handy when the icon is hidden). There you can:
 - **Assign shortcuts.** Click a field and press a new combination. Esc cancels, ⌫ clears it.
   A shortcut needs at least one of ⌘ ⌥ ⌃ (⇧ alone isn't enough: ⇧S would block typing a capital S);
   only F1–F20 work on their own.
-  You'll get a warning if the combination is already used by the other action or taken by another app.
+  You'll get a warning if the combination is already used by the other action. macOS usually doesn't
+  report conflicts with other apps: if a shortcut triggers something else too, pick a different one.
 - **Show or hide the menu bar icon.** While it's hidden, shortcuts still work and the *Quit*
   button is available in Settings.
 - **Left-click the icon to capture an area.** Off by default. When it's on, a left click starts the

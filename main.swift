@@ -96,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         actionItems = [:]
         menu = NSMenu()
         menu.delegate = self
+        menu.autoenablesItems = false   // інакше macOS сама вмикає пункт «Завантаження…»
         for action in Action.allCases {
             let item = NSMenuItem(title: action.title, action: #selector(menuCapture(_:)), keyEquivalent: "")
             item.target = self
@@ -190,11 +191,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isCapturing = false
-                guard NSPasteboard.general.changeCount != changeCountBefore else { return }  // скасовано
+                guard NSPasteboard.general.changeCount != changeCountBefore else {
+                    // Скасовано (Esc) або немає дозволу на запис екрана.
+                    if !CGPreflightScreenCaptureAccess() { self.showAlert(Text.noScreenAccess.s) }
+                    return
+                }
                 self.flashIcon()
                 if ScreenshotSaver.isEnabled {
                     ScreenshotSaver.saveClipboard { error in
-                        if let error { self.showSaveError(error) }
+                        if let error { self.showAlert(Text.saveFailed.format(ScreenshotSaver.folderDisplayPath, error)) }
                     }
                 }
             }
@@ -207,12 +212,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func showSaveError(_ error: String) {
-        let alert = NSAlert()
-        alert.messageText = Text.appName.s
-        alert.informativeText = Text.saveFailed.format(ScreenshotSaver.folderDisplayPath, error)
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
+    private func showAlert(_ text: String) {
+        RunLoop.main.perform {   // чому не прямо — див. Updater.offer
+            let alert = NSAlert()
+            alert.messageText = Text.appName.s
+            alert.informativeText = text
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
     }
 
     // Коротко міняємо іконку, щоб було видно, що знімок у буфері.

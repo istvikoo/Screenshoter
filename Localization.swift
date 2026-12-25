@@ -51,6 +51,7 @@ enum Text: CaseIterable {
     case updateAvailableTitle, updateAvailableBody, updateInstall, updateLater, updateSkip
     case autoCheckUpdates, versionLabel, checkNow
     case saveToFolder, chooseFolder, showInFinder, chooseFolderMessage, menuOpenFolder, saveFailed
+    case noScreenAccess
     case leftClickCapture, iconTooltipLeftClick
 
     var s: String { Text.table[Language.current]?[self] ?? Text.table[.en]![self]! }
@@ -102,6 +103,7 @@ enum Text: CaseIterable {
             .chooseFolderMessage: "Куди зберігати знімки?",
             .menuOpenFolder: "Відкрити папку зі знімками",
             .saveFailed: "Знімок у буфері, але зберегти його в %@ не вдалося: %@",
+            .noScreenAccess: "Знімок не зроблено: немає дозволу на запис екрана. Увімкніть Screenshoter у Системних параметрах → Конфіденційність і безпека → Запис екрана, а потім перезапустіть програму.",
             .leftClickCapture: "Лівий клік по іконці — знімок області (меню — правим кліком)",
             .iconTooltipLeftClick: "Клік — знімок області · Правий клік — меню",
         ],
@@ -149,6 +151,7 @@ enum Text: CaseIterable {
             .chooseFolderMessage: "Where should screenshots be saved?",
             .menuOpenFolder: "Open Screenshots Folder",
             .saveFailed: "The screenshot is in the clipboard, but saving it to %@ failed: %@",
+            .noScreenAccess: "No screenshot was taken: Screen Recording isn't allowed. Turn on Screenshoter in System Settings → Privacy & Security → Screen Recording, then restart the app.",
             .leftClickCapture: "Left-click the icon to capture an area (right-click for the menu)",
             .iconTooltipLeftClick: "Click — capture area · Right-click — menu",
         ],

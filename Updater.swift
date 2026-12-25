@@ -110,6 +110,7 @@ final class Updater {
                              userInitiated: Bool, previous: State) {
         let userInitiated = userInitiated || userWaiting
         userWaiting = false
+        guard case .checking = state else { return }   // тим часом уже почали завантаження
         // Невдала перевірка (немає інтернету, збій GitHub) не рахується: спробуємо знову
         // за годину, а вже знайдене оновлення лишається в меню.
         if let error {
@@ -146,7 +147,7 @@ final class Updater {
 
         // Автоперевірка не набридає версією, яку користувач вирішив пропустити.
         if !userInitiated && UserDefaults.standard.string(forKey: Keys.skippedUpdateVersion) == version { return }
-        offer(release)
+        offer(release, automatic: !userInitiated)
     }
 
     /// Порівняння версій «1.0.10» > «1.0.9».
@@ -164,13 +165,22 @@ final class Updater {
     // MARK: - Пропозиція оновитися
 
     /// Показати діалог «Доступна версія …». Викликається і з меню.
-    func offer(_ release: Release) {
+    /// Через RunLoop, а не прямо: runModal усередині DispatchQueue.main.async зупинив би
+    /// головну чергу, і гарячі клавіші не працювали б, поки діалог відкритий.
+    func offer(_ release: Release, automatic: Bool = false) {
+        RunLoop.main.perform { [weak self] in self?.showOffer(release, automatic: automatic) }
+    }
+
+    private func showOffer(_ release: Release, automatic: Bool) {
+        guard case .available = state else { return }
         let alert = NSAlert()
         alert.messageText = Text.updateAvailableTitle.format(release.version)
         alert.informativeText = Text.updateAvailableBody.format(Updater.currentVersion)
         alert.addButton(withTitle: Text.updateInstall.s)
         alert.addButton(withTitle: Text.updateLater.s)
         alert.addButton(withTitle: Text.updateSkip.s)
+        // Діалог з'явився сам — Enter, натиснутий під час друку, не має почати оновлення.
+        if automatic { alert.buttons[0].keyEquivalent = "" }
         NSApp.activate(ignoringOtherApps: true)
 
         switch alert.runModal() {
@@ -197,14 +207,14 @@ final class Updater {
 
         download(release.sigURL) { [weak self] sigResult in
             guard let self else { return }
-            guard case .success(let sigTemp) = sigResult else { return self.downloadFailed(sigResult) }
+            guard case .success(let sigTemp) = sigResult else { return self.downloadFailed(sigResult, release) }
             self.download(release.pkgURL) { pkgResult in
                 // Тимчасові файли прибираємо за будь-якого результату.
                 defer {
                     try? FileManager.default.removeItem(at: sigTemp)
                     if case .success(let pkgTemp) = pkgResult { try? FileManager.default.removeItem(at: pkgTemp) }
                 }
-                guard case .success(let pkgTemp) = pkgResult else { return self.downloadFailed(pkgResult) }
+                guard case .success(let pkgTemp) = pkgResult else { return self.downloadFailed(pkgResult, release) }
                 do {
                     try FileManager.default.moveItem(at: pkgTemp, to: pkgFile)
                     let sigText = try String(contentsOf: sigTemp, encoding: .utf8)
@@ -250,11 +260,11 @@ final class Updater {
         }.resume()
     }
 
-    private func downloadFailed(_ result: Result<URL, Error>) {
+    private func downloadFailed(_ result: Result<URL, Error>, _ release: Release) {
+        state = .available(release)   // оновлення лишається в меню — можна спробувати ще раз
         if case .failure(let error) = result {
             alert(Text.updateDownloadFailed.format(error.localizedDescription))
         }
-        if case .downloading = state { state = .idle }
     }
 
     /// Перевірка підпису Ed25519 вшитим публічним ключем.
@@ -270,10 +280,12 @@ final class Updater {
     // MARK: -
 
     private func alert(_ text: String) {
-        let alert = NSAlert()
-        alert.messageText = Text.appName.s
-        alert.informativeText = text
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
+        RunLoop.main.perform {   // чому не прямо — див. offer
+            let alert = NSAlert()
+            alert.messageText = Text.appName.s
+            alert.informativeText = text
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
     }
 }

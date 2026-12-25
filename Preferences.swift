@@ -113,7 +113,7 @@ enum LaunchAtLogin {
     /// Викликається при запуску програми: при першому запуску вмикає автозапуск.
     static func applyDefaultOnFirstLaunch() {
         guard shouldEnableByDefault(bundlePath: Bundle.main.bundlePath, defaults: .standard),
-              status == .notRegistered
+              status == .notRegistered || status == .notFound   // .notFound — ще ніколи не реєструвалась
         else { return }
         set(true)
     }
