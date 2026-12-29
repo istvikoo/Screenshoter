@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")"
 
 APP="Screenshoter.app"
-VERSION="1.3.3"   # версія програми — береться і для установщика
+VERSION="1.3.4"   # версія програми — береться і для установщика
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
@@ -17,9 +17,16 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 #   strip -x     — прибрати локальні символи налагодження
 BUILD_TMP=$(mktemp -d)
 trap 'rm -rf "$BUILD_TMP"' EXIT
+# Деякі Command Line Tools постачають тільки ARM-версію цієї бібліотеки.
+PACKS="$(dirname "$(xcrun --find swiftc)")/../lib/swift/macosx/libswiftCompatibilityPacks.a"
+unsetopt BG_NICE  # не змінювати пріоритет паралельних процесів компілятора
 PIDS=()
 for ARCH in arm64 x86_64; do
-    swiftc -Osize -wmo -swift-version 5 -target $ARCH-apple-macos13.0 -Xlinker -dead_strip \
+    EXTRA=()
+    if [[ "$ARCH" == x86_64 && -f "$PACKS" ]] && ! lipo -verify_arch x86_64 "$PACKS"; then
+        EXTRA=(-runtime-compatibility-version none)
+    fi
+    swiftc "${EXTRA[@]}" -Osize -wmo -swift-version 5 -target $ARCH-apple-macos13.0 -Xlinker -dead_strip \
            *.swift -o "$BUILD_TMP/Screenshoter-$ARCH" &
     PIDS+=($!)
 done
