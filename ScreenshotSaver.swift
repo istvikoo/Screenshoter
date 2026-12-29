@@ -1,4 +1,4 @@
-// Додатково зберігає знімок з буфера обміну PNG-файлом у вибрану папку
+// Додатково зберігає знімок із тимчасового файлу PNG-файлом у вибрану папку
 // (вмикається в налаштуваннях: «Також зберігати знімки в папку»).
 
 import Cocoa
@@ -27,33 +27,23 @@ enum ScreenshotSaver {
     /// Шлях для показу: /Users/імʼя/Pictures/… → ~/Pictures/…
     static var folderDisplayPath: String { (folder.path as NSString).abbreviatingWithTildeInPath }
 
-    /// Зберегти те, що зараз у буфері. completion(nil) — успіх, інакше текст помилки.
-    static func saveClipboard(completion: @escaping (String?) -> Void) {
-        let pasteboard = NSPasteboard.general
-        // Беремо дані одразу (на головному потоці), а важку конвертацію — у фон.
-        let png = pasteboard.data(forType: .png)
-        let tiff = png == nil ? pasteboard.data(forType: .tiff) : nil
-        let target = folder
-
+    // У черзі чекають лише шляхи. Дані попередніх знімків не тримаємо в пам'яті.
+    static func save(_ source: URL, to target: URL, completion: @escaping (Error?) -> Void) {
+        let captured = Date()
         queue.async {
-            let result: String?
             do {
-                guard let data = png ?? tiff.flatMap({ NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) })
-                else { throw NSError(domain: "Screenshoter", code: 1,
-                                     userInfo: [NSLocalizedDescriptionKey: "no image in clipboard"]) }
                 try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-                try data.write(to: uniqueFile(in: target), options: .withoutOverwriting)
-                result = nil
+                try FileManager.default.copyItem(at: source, to: uniqueFile(in: target, date: captured))
+                DispatchQueue.main.async { completion(nil) }
             } catch {
-                result = error.localizedDescription
+                DispatchQueue.main.async { completion(error) }
             }
-            DispatchQueue.main.async { completion(result) }
         }
     }
 
     /// «Screenshoter 2026-10-27 17-45-12.png», а якщо такий уже є — «… (2).png».
-    private static func uniqueFile(in folder: URL) -> URL {
-        let base = "Screenshoter \(fileDateFormatter.string(from: Date()))"
+    static func uniqueFile(in folder: URL, date: Date) -> URL {
+        let base = "Screenshoter \(fileDateFormatter.string(from: date))"
 
         var url = folder.appendingPathComponent(base + ".png")
         var n = 2
@@ -65,7 +55,17 @@ enum ScreenshotSaver {
     }
 
     static func openFolderInFinder() {
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        NSWorkspace.shared.open(folder)
+        let target = folder
+        DispatchQueue.global(qos: .userInitiated).async {
+            let ready = (try? FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)) != nil
+            RunLoop.main.perform {
+                guard ready && NSWorkspace.shared.open(target) else {
+                    let alert = NSAlert()
+                    alert.messageText = Text.folderFailed.format(target.path)
+                    alert.runModal()
+                    return
+                }
+            }
+        }
     }
 }

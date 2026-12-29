@@ -16,12 +16,13 @@ enum Action: UInt32, CaseIterable {
         }
     }
 
-    /// Аргументи для /usr/sbin/screencapture (-c = одразу в буфер обміну).
-    var captureArgs: [String] {
-        switch self {
-        case .area:       return ["-c", "-i"]
-        case .fullScreen: return ["-c"]
-        }
+    func captureArgs(output: URL?) -> [String] {
+        let destination = output.map { ["-t", "png", $0.path] } ?? ["-c"]
+        return (self == .area ? ["-i"] : []) + destination
+    }
+
+    func mayBeCancellation(normalExit: Bool, status: Int32, fileExists: Bool) -> Bool {
+        self == .area && normalExit && !fileExists && (status == 0 || status == 1)
     }
 
     var defaultShortcut: Shortcut {
@@ -109,7 +110,7 @@ struct Shortcut: Codable, Equatable {
         let status = layoutData.withUnsafeBytes { raw -> OSStatus in
             guard let layout = raw.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return -1 }
             return UCKeyTranslate(layout, UInt16(keyCode), UInt16(kUCKeyActionDisplay), 0,
-                                  UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                                  UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
                                   &deadKeyState, chars.count, &length, &chars)
         }
         guard status == noErr, length > 0 else { return "#\(keyCode)" }
@@ -172,12 +173,13 @@ final class HotKeyManager {
     private(set) var failed: Set<Action> = []
 
     /// Перереєструвати всі комбінації з налаштувань.
-    func reload() {
+    func reload(replacing actionToChange: Action? = nil, with candidate: Shortcut? = nil) {
         installHandlerIfNeeded()
         unregisterAll()
         failed = []
+        guard handlerInstalled else { failed = Set(Action.allCases); return }
         for action in Action.allCases {
-            guard let sc = ShortcutStore.shortcut(for: action) else { continue }
+            guard let sc = action == actionToChange ? candidate : ShortcutStore.shortcut(for: action) else { continue }
             var ref: EventHotKeyRef?
             let id = EventHotKeyID(signature: OSType(0x53435254), id: action.rawValue) // 'SCRT'
             let status = RegisterEventHotKey(sc.keyCode, sc.modifiers, id, GetApplicationEventTarget(), 0, &ref)
@@ -198,10 +200,10 @@ final class HotKeyManager {
 
     private func installHandlerIfNeeded() {
         guard !handlerInstalled else { return }
-        handlerInstalled = true
+
         var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
                                       eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
+        handlerInstalled = InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
             var hotKeyID = EventHotKeyID()
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                               nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID)
@@ -210,6 +212,6 @@ final class HotKeyManager {
                 DispatchQueue.main.async { manager.onPress?(action) }
             }
             return noErr
-        }, 1, &eventType, Unmanaged.passUnretained(self).toOpaque(), nil)
+        }, 1, &eventType, Unmanaged.passUnretained(self).toOpaque(), nil) == noErr
     }
 }

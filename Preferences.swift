@@ -13,6 +13,7 @@ enum Keys {
     static let skippedUpdateVersion = "skippedUpdateVersion"
     static let saveToFolder = "saveToFolder"
     static let saveFolderPath = "saveFolderPath"
+    static let launchRetry = "launchAtLoginRetry"
     static let launchAtLoginDefaultApplied = "launchAtLoginDefaultApplied"
     static let leftClickCapture = "leftClickCapture"
     static let updateAPIURL = "updateAPIURL"   // лише для тестів
@@ -79,6 +80,7 @@ enum LaunchAtLogin {
     /// Повертає текст помилки, якщо не вдалося.
     @discardableResult
     static func set(_ enabled: Bool) -> String? {
+        UserDefaults.standard.removeObject(forKey: Keys.launchRetry)
         do {
             if enabled { try SMAppService.mainApp.register() }
             else { try SMAppService.mainApp.unregister() }
@@ -112,9 +114,14 @@ enum LaunchAtLogin {
 
     /// Викликається при запуску програми: при першому запуску вмикає автозапуск.
     static func applyDefaultOnFirstLaunch() {
-        guard shouldEnableByDefault(bundlePath: Bundle.main.bundlePath, defaults: .standard),
+        guard Bundle.main.bundlePath.hasPrefix("/Applications/") else { return }
+        let retry = UserDefaults.standard.bool(forKey: Keys.launchRetry)
+        UserDefaults.standard.removeObject(forKey: Keys.launchRetry)
+        guard retry || shouldEnableByDefault(bundlePath: Bundle.main.bundlePath, defaults: .standard),
               status == .notRegistered || status == .notFound   // .notFound — ще ніколи не реєструвалась
         else { return }
-        set(true)
+        if set(true) != nil && !retry {
+            UserDefaults.standard.set(true, forKey: Keys.launchRetry)
+        }
     }
 }

@@ -111,6 +111,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
     /// Помилка від останньої спроби запису — показується замість звичайного статусу.
     private var pendingError: String?
+    private var registrationUpdated = false
     private weak var iconHint: NSTextField?
     private weak var launchCheckbox: NSButton?
     private weak var approvalRow: NSView?
@@ -180,9 +181,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                     // Записує лише одне поле: інше, якщо воно чекало натискання, зупиняємо.
                     self.fields.values.filter { $0 !== field }.forEach { $0.stopRecording() }
                     // Поки записуємо — вимикаємо гарячі клавіші, щоб не спрацював скріншот.
+                    self.registrationUpdated = false
                     self.hotKeys.unregisterAll()
                 } else {
-                    self.hotKeys.reload()
+                    if !self.registrationUpdated { self.hotKeys.reload() }
                     self.refreshStatus()
                 }
             }
@@ -372,6 +374,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             pendingError = Text.duplicate.format(shortcut.displayString, other.title)
             return false
         }
+        hotKeys.reload(replacing: action, with: shortcut)
+        guard !hotKeys.failed.contains(action) else {
+            pendingError = Text.registerFailed.format("«\(action.title)»")
+            return false // stopRecording відновить попередні комбінації
+        }
+        registrationUpdated = true
         ShortcutStore.set(shortcut, for: action)
         onShortcutsChanged()
         return true
@@ -382,7 +390,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         fields.values.forEach { $0.stopRecording() }
         ShortcutStore.resetAll()
         for (action, field) in fields { field.shortcut = ShortcutStore.shortcut(for: action) }
-        onShortcutsChanged()   // перереєструє гарячі клавіші й оновить меню
+        hotKeys.reload()
+        onShortcutsChanged()
         refreshStatus()
     }
 

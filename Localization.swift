@@ -51,7 +51,7 @@ enum Text: CaseIterable {
     case updateAvailableTitle, updateAvailableBody, updateInstall, updateLater, updateSkip
     case autoCheckUpdates, versionLabel, checkNow
     case saveToFolder, chooseFolder, showInFinder, chooseFolderMessage, menuOpenFolder, saveFailed
-    case noScreenAccess
+    case savesPending, captureFailed, clipboardFailed, folderFailed, noScreenAccess
     case leftClickCapture, iconTooltipLeftClick
 
     var s: String { Text.table[Language.current]?[self] ?? Text.table[.en]![self]! }
@@ -102,7 +102,11 @@ enum Text: CaseIterable {
             .showInFinder: "Показати",
             .chooseFolderMessage: "Куди зберігати знімки?",
             .menuOpenFolder: "Відкрити папку зі знімками",
-            .saveFailed: "Знімок у буфері, але зберегти його в %@ не вдалося: %@",
+            .saveFailed: "Зберегти знімок у %@ не вдалося: %@",
+            .savesPending: "Попередні знімки ще зберігаються. Повторіть спробу за кілька секунд.",
+            .captureFailed: "Не вдалося зробити знімок.",
+            .clipboardFailed: "Не вдалося скопіювати знімок у буфер.",
+            .folderFailed: "Не вдалося відкрити папку %@.",
             .noScreenAccess: "Знімок не зроблено: немає дозволу на запис екрана. Увімкніть Screenshoter у Системних параметрах → Конфіденційність і безпека → Запис екрана, а потім перезапустіть програму.",
             .leftClickCapture: "Лівий клік по іконці — знімок області (меню — правим кліком)",
             .iconTooltipLeftClick: "Клік — знімок області · Правий клік — меню",
@@ -150,7 +154,11 @@ enum Text: CaseIterable {
             .showInFinder: "Show",
             .chooseFolderMessage: "Where should screenshots be saved?",
             .menuOpenFolder: "Open Screenshots Folder",
-            .saveFailed: "The screenshot is in the clipboard, but saving it to %@ failed: %@",
+            .saveFailed: "Saving the screenshot to %@ failed: %@",
+            .savesPending: "Previous screenshots are still being saved. Try again in a few seconds.",
+            .captureFailed: "Could not capture the screen.",
+            .clipboardFailed: "Could not copy the screenshot to the clipboard.",
+            .folderFailed: "Could not open folder %@.",
             .noScreenAccess: "No screenshot was taken: Screen Recording isn't allowed. Turn on Screenshoter in System Settings → Privacy & Security → Screen Recording, then restart the app.",
             .leftClickCapture: "Left-click the icon to capture an area (right-click for the menu)",
             .iconTooltipLeftClick: "Click — capture area · Right-click — menu",

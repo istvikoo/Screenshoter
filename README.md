@@ -28,6 +28,8 @@
   <img src="docs/settings.png" width="438" alt="Вікно налаштувань Screenshoter">
 </p>
 
+За один раз працює лише одна копія програми для кожного користувача macOS. Повторний запуск відкриває налаштування активної копії.
+
 ## Встановлення
 
 1. Завантажте `Screenshoter-<версія>.pkg` зі сторінки [Releases](https://github.com/istvikoo/Screenshoter/releases).
@@ -41,6 +43,8 @@
 (зручно, коли іконку сховано).
 
 ## Збірка з коду
+
+Локальні перевірки без встановлення програми — `zsh Tests/run.sh`.
 
 Потрібні macOS 13+ та Xcode або Command Line Tools (`xcode-select --install`).
 
@@ -74,7 +78,8 @@
 ## Як це працює
 
 - Гарячі клавіші реєструються через Carbon `RegisterEventHotKey` — дозвіл «Універсальний доступ» не потрібен.
-- Знімок робить системна утиліта `screencapture -c` (одразу в буфер).
+- За замовчуванням `screencapture -c` копіює знімок одразу в буфер.
+- При збереженні в папку програма створює тимчасовий PNG, копіює його в буфер та у вибрану папку й видаляє тимчасову копію. Якщо чотири знімки ще записуються, програма попросить зачекати.
 - Автозапуск — через `SMAppService` (Об'єкти входу).
 - Оновлення — GitHub Releases API + підпис Ed25519 (CryptoKit).
 
@@ -118,6 +123,8 @@ It lives in the menu bar, takes no space in the Dock and does nothing in the bac
 <p align="center">
   <img src="docs/settings.png" width="438" alt="Screenshoter Settings window">
 </p>
+
+Only one copy runs per macOS user. Launching another copy opens the settings of the running app.
 
 ### Installation
 
@@ -184,6 +191,8 @@ off in Settings.
 
 ### Building from source
 
+Run `zsh Tests/run.sh` for local checks without installing the app.
+
 Requires macOS 13+ and Xcode or the Command Line Tools (`xcode-select --install`).
 
 ```bash
@@ -214,8 +223,8 @@ in the repository. `swift Tools/updatekey.swift` can generate a key, sign and ve
 ### How it works
 
 - Hotkeys are registered with Carbon `RegisterEventHotKey`, so no Accessibility permission is needed.
-- Screenshots are taken by the system `screencapture -c` utility, straight to the clipboard.
-- Saving to a folder writes the clipboard image as PNG on a background thread.
+- By default, `screencapture -c` copies directly to the clipboard.
+- With folder saving enabled, a temporary PNG supplies both the clipboard and the saved file. It is removed after copying. If four saves are pending, the app asks you to wait.
 - Launch at login uses `SMAppService` (Login Items).
 - Updates use the GitHub Releases API plus an Ed25519 signature (CryptoKit).
 

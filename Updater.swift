@@ -126,21 +126,28 @@ final class Updater {
             if userInitiated { alert(Text.updateCheckFailed.format("HTTP \(status)")) }
             return
         }
-        state = .idle
-        UserDefaults.standard.set(Date(), forKey: Keys.lastUpdateCheck)
 
         let version = gh.tag_name.hasPrefix("v") ? String(gh.tag_name.dropFirst()) : gh.tag_name
+        guard Updater.components(version) != nil else {
+            state = previous
+            if userInitiated { alert(Text.updateCheckFailed.format(gh.tag_name)) }
+            return
+        }
         guard Updater.isNewer(version, than: Updater.currentVersion) else {
+            state = .idle
+            UserDefaults.standard.set(Date(), forKey: Keys.lastUpdateCheck)
             if userInitiated { alert(Text.upToDate.format(Updater.currentVersion)) }
             return
         }
-        guard let pkg = gh.assets.first(where: { $0.name.hasSuffix(".pkg") }),
+        guard let pkg = gh.assets.first(where: { $0.name == "Screenshoter-\(version).pkg" }),
               let sig = gh.assets.first(where: { $0.name == pkg.name + ".sig" })
         else {
+            state = previous
             if userInitiated { alert(Text.updateNoInstaller.s) }
             return
         }
 
+        UserDefaults.standard.set(Date(), forKey: Keys.lastUpdateCheck)
         let release = Release(version: version, pkgURL: pkg.browser_download_url,
                               sigURL: sig.browser_download_url, pkgName: pkg.name)
         state = .available(release)
@@ -150,10 +157,16 @@ final class Updater {
         offer(release, automatic: !userInitiated)
     }
 
+    static func components(_ version: String) -> [Int]? {
+        let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) } }) else { return nil }
+        let numbers = parts.compactMap { Int($0) }
+        return numbers.count == parts.count ? numbers : nil
+    }
+
     /// Порівняння версій «1.0.10» > «1.0.9».
     static func isNewer(_ a: String, than b: String) -> Bool {
-        let pa = a.split(separator: ".").map { Int($0) ?? 0 }
-        let pb = b.split(separator: ".").map { Int($0) ?? 0 }
+        guard let pa = components(a), let pb = components(b) else { return false }
         for i in 0..<max(pa.count, pb.count) {
             let x = i < pa.count ? pa[i] : 0
             let y = i < pb.count ? pb[i] : 0
@@ -201,35 +214,36 @@ final class Updater {
 
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("local.screenshoter/Updates", isDirectory: true)
-        try? FileManager.default.removeItem(at: dir)   // старі завантаження більше не потрібні
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let pkgFile = dir.appendingPathComponent(release.pkgName)
 
         download(release.sigURL) { [weak self] sigResult in
             guard let self else { return }
             guard case .success(let sigTemp) = sigResult else { return self.downloadFailed(sigResult, release) }
             self.download(release.pkgURL) { pkgResult in
-                // Тимчасові файли прибираємо за будь-якого результату.
-                defer {
-                    try? FileManager.default.removeItem(at: sigTemp)
-                    if case .success(let pkgTemp) = pkgResult { try? FileManager.default.removeItem(at: pkgTemp) }
-                }
-                guard case .success(let pkgTemp) = pkgResult else { return self.downloadFailed(pkgResult, release) }
-                do {
-                    try FileManager.default.moveItem(at: pkgTemp, to: pkgFile)
-                    let sigText = try String(contentsOf: sigTemp, encoding: .utf8)
-                    guard Updater.verify(file: pkgFile, signatureBase64: sigText) else {
-                        try? FileManager.default.removeItem(at: pkgFile)
-                        self.state = .available(release)
-                        self.alert(Text.updateBadSignature.s)
-                        return
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let result = Result { () throws -> Bool in
+                        let fm = FileManager.default
+                        defer { try? fm.removeItem(at: sigTemp) }
+                        let pkgTemp = try pkgResult.get()
+                        defer { try? fm.removeItem(at: pkgTemp) }
+                        let signature = try String(contentsOf: sigTemp, encoding: .utf8)
+                        guard Updater.verify(file: pkgTemp, signatureBase64: signature) else { return false }
+                        if fm.fileExists(atPath: dir.path) { try fm.removeItem(at: dir) }
+                        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                        try fm.moveItem(at: pkgTemp, to: pkgFile)
+                        return true
                     }
-                    self.state = .available(release)
-                    // Установщик сам закриє цю програму (preinstall) і запустить нову (postinstall).
-                    NSWorkspace.shared.open(pkgFile)
-                } catch {
-                    self.state = .available(release)
-                    self.alert(Text.updateDownloadFailed.format(error.localizedDescription))
+                    DispatchQueue.main.async {
+                        self.state = .available(release)
+                        switch result {
+                        case .success(true):
+                            if !NSWorkspace.shared.open(pkgFile) {
+                                self.alert(Text.updateDownloadFailed.format(release.pkgName))
+                            }
+                        case .success(false): self.alert(Text.updateBadSignature.s)
+                        case .failure(let error): self.alert(Text.updateDownloadFailed.format(error.localizedDescription))
+                        }
+                    }
                 }
             }
         }

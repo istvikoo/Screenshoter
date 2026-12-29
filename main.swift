@@ -6,7 +6,7 @@
 //
 // Гарячі клавіші реєструються через Carbon RegisterEventHotKey (див. Shortcuts.swift):
 // це не потребує дозволу «Універсальний доступ». Сам знімок робить системна утиліта
-// screencapture з ключем -c (копіювати в буфер, без файлу).
+// screencapture. Коли автозбереження вимкнено, -c копіює одразу в буфер.
 
 import Cocoa
 
@@ -30,12 +30,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         LaunchAtLogin.applyDefaultOnFirstLaunch()   // до будь-якого запису налаштувань
         setupMenuBar()
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(reopenFromOtherCopy(_:)), name: SingleInstance.reopen,
+            object: Bundle.main.bundleIdentifier, suspensionBehavior: .deliverImmediately)
         NotificationCenter.default.addObserver(self, selector: #selector(buildMenu),
                                                name: .languageChanged, object: nil)
         hotKeys.onPress = { [weak self] action in self?.capture(action) }
         hotKeys.reload()
         updater.onStateChange = { [weak self] in self?.updateUpdateItem() }
         updater.start()
+    }
+
+    @objc private func reopenFromOtherCopy(_ notification: Notification) {
+        openSettings()
     }
 
     // Повторне відкриття Screenshoter.app (коли він уже працює) — показати налаштування.
@@ -161,7 +168,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openSettings() {
         if settingsWindow == nil {
             settingsWindow = SettingsWindowController(hotKeys: hotKeys, updater: updater, onShortcutsChanged: { [weak self] in
-                self?.hotKeys.reload()
                 self?.updateMenuTitles()
             }, onClose: { [weak self] in
                 // Вікно потрібне рідко — звільняємо його після закриття, щоб наступне
@@ -176,39 +182,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var isCapturing = false
 
+    private var pendingSaves = 0
+
     func capture(_ action: Action) {
         guard !isCapturing else { return }
+        let target = ScreenshotSaver.isEnabled ? ScreenshotSaver.folder : nil
+        if target != nil && pendingSaves >= 4 {
+            showAlert(Text.savesPending.s)
+            return
+        }
         isCapturing = true
-
-        // Лічильник змін буфера: якщо знімок скасували (Esc), він не зміниться,
-        // і ми не збережемо старий вміст буфера як новий знімок.
-        let changeCountBefore = NSPasteboard.general.changeCount
-
+        let board = NSPasteboard.general
+        let before = board.changeCount
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        task.arguments = action.captureArgs
-        task.terminationHandler = { [weak self] _ in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.isCapturing = false
-                guard NSPasteboard.general.changeCount != changeCountBefore else {
-                    // Скасовано (Esc) або немає дозволу на запис екрана.
-                    if !CGPreflightScreenCaptureAccess() { self.showAlert(Text.noScreenAccess.s) }
-                    return
-                }
-                self.flashIcon()
-                if ScreenshotSaver.isEnabled {
-                    ScreenshotSaver.saveClipboard { error in
-                        if let error { self.showAlert(Text.saveFailed.format(ScreenshotSaver.folderDisplayPath, error)) }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let output = directory.appendingPathComponent("capture.png")
+        do {
+            // Для запису на диск беремо тільки власний PNG, навіть якщо інша програма змінила буфер.
+            if target != nil {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+            }
+            task.arguments = action.captureArgs(output: target == nil ? nil : output)
+            task.terminationHandler = { process in
+                let normal = process.terminationReason == .exit
+                let status = process.terminationStatus
+                let png = target != nil && normal && status == 0 ? try? Data(contentsOf: output) : nil
+                DispatchQueue.main.async {
+                    self.isCapturing = false
+                    if let target, let png, !png.isEmpty {
+                        board.clearContents()
+                        if board.setData(png, forType: .png) { self.flashIcon() }
+                        else { self.showAlert(Text.clipboardFailed.s) }
+                        self.pendingSaves += 1
+                        ScreenshotSaver.save(output, to: target) { error in
+                            self.pendingSaves -= 1
+                            try? FileManager.default.removeItem(at: directory)
+                            if let error { self.showAlert(Text.saveFailed.format(target.path, error.localizedDescription)) }
+                        }
+                        return
                     }
+                    let fileExists = target != nil && FileManager.default.fileExists(atPath: output.path)
+                    if target != nil { try? FileManager.default.removeItem(at: directory) }
+                    if target == nil && normal && status == 0 && board.changeCount != before &&
+                        board.availableType(from: [.png, .tiff]) != nil {
+                        self.flashIcon()
+                    } else if !CGPreflightScreenCaptureAccess() {
+                        self.showAlert(Text.noScreenAccess.s)
+                    } else if !action.mayBeCancellation(normalExit: normal, status: status, fileExists: fileExists) {
+                        self.showAlert(Text.captureFailed.s)
+                    } // Esc в інтерактивному режимі не створює файл.
                 }
             }
-        }
-        do {
-            try task.run()
+            do { try task.run() }
+            catch {
+                if target != nil { try? FileManager.default.removeItem(at: directory) }
+                throw error
+            }
         } catch {
             isCapturing = false
-            NSLog("Помилка запуску screencapture: \(error)")
+            NSLog("screencapture: \(error)")
+            showAlert(Text.captureFailed.s)
         }
     }
 
@@ -235,8 +270,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
+let instanceLock: InstanceLock
+do {
+    guard let lock = try SingleInstance.acquire() else { exit(EXIT_SUCCESS) }
+    instanceLock = lock
+} catch {
+    NSAlert(error: error).runModal()
+    exit(EXIT_FAILURE)
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory) // без іконки в Dock
-app.run()
+withExtendedLifetime(instanceLock) { app.run() }
